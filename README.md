@@ -49,11 +49,12 @@ de l'application).
 
 Lecteur PDF : un onglet par document (rouvrir un document déjà ouvert ramène à son onglet ; le
 point « • » signale des modifications non enregistrées), défilement continu, zoom (largeur, page
-entière, 25–400 %, ⌘+molette, pincement), sélection et copie de texte, PDF protégés (mot de passe
-demandé). « Ouvrir avec DocFlex » depuis le Finder ou l'Explorateur ; plusieurs PDF à la fois avec ⌘O.
+entière, 25–400 %, ⌘+molette, pincement), rotation de la page affichée (boutons de la barre du
+haut, ⌘L / ⌘R) ou de toutes les pages (menu ⋯) — annulable et enregistrée dans le PDF, annotations
+comprises —, sélection et copie de texte, PDF protégés (mot de passe demandé). « Ouvrir avec DocFlex » depuis le Finder ou l'Explorateur ; plusieurs PDF à la fois avec ⌘O.
 
 Barres d'outils flottantes, posées sur le document qui défile dessous : en haut la navigation, le
-zoom, la recherche, l'impression et l'enregistrement ; en bas les outils du mode Annoter ou
+zoom, la rotation, la recherche, l'impression et l'enregistrement ; en bas les outils du mode Annoter ou
 Modifier. Elles glissent hors champ pour lire tranquille (bouton en haut à droite ou ⌃⌘T /
 Ctrl+Alt+T, réglage mémorisé). La recherche sort en tiroir sous la barre du haut (⌘F, Entrée pour
 le résultat suivant, tous les résultats surlignés). Les messages s'affichent en bulle au-dessus de

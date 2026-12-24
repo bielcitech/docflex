@@ -263,6 +263,24 @@ class Snapshot:
     after: bytes
 
 
+@dataclass
+class Rotation:
+    """Pages tournées de `angle` degrés (multiple de 90) : seul l'attribut /Rotate change.
+
+    Annotations et contenu suivent la page : rien d'autre à mémoriser. `page` est celle
+    à montrer après annulation ou rétablissement.
+    """
+    page: int
+    pages: tuple[int, ...]
+    angle: int
+
+
+def rotate(doc: pymupdf.Document, pages, angle: int) -> None:
+    for index in pages:
+        page = doc[index]
+        page.set_rotation((page.rotation + angle) % 360)
+
+
 class History:
     """Annuler / rétablir, sans dépendance à l'interface.
 
@@ -271,8 +289,8 @@ class History:
     """
 
     def __init__(self, restore: Callable[[bytes], None] | None = None) -> None:
-        self.undo_stack: list[Change | Snapshot] = []
-        self.redo_stack: list[Change | Snapshot] = []
+        self.undo_stack: list[Change | Snapshot | Rotation] = []
+        self.redo_stack: list[Change | Snapshot | Rotation] = []
         self._xrefs: dict[int, int] = {}  # slot → xref actuel de l'annotation
         self._next_slot = 0
         self._restore = restore
@@ -291,9 +309,12 @@ class History:
             self._xrefs[self._next_slot] = xref
         return self._next_slot
 
-    def _apply(self, doc: pymupdf.Document, change: Change | Snapshot, forward: bool) -> None:
+    def _apply(self, doc: pymupdf.Document, change: Change | Snapshot | Rotation, forward: bool) -> None:
         if isinstance(change, Snapshot):
             self._restore(change.after if forward else change.before)
+            return
+        if isinstance(change, Rotation):
+            rotate(doc, change.pages, change.angle if forward else -change.angle)
             return
         page = doc[change.page]
         current = self._xrefs.pop(change.slot, 0)
@@ -303,8 +324,9 @@ class History:
         if target is not None:
             self._xrefs[change.slot] = create(page, target).xref
 
-    def do(self, doc: pymupdf.Document, change: Change) -> Change:
-        change.slot = self._slot_for(change.xref)
+    def do(self, doc: pymupdf.Document, change: Change | Rotation) -> Change | Rotation:
+        if isinstance(change, Change):
+            change.slot = self._slot_for(change.xref)
         self._apply(doc, change, forward=True)
         self._push(change)
         return change
@@ -313,7 +335,7 @@ class History:
         """Modification de contenu DÉJÀ appliquée au document."""
         self._push(snapshot)
 
-    def _push(self, entry: Change | Snapshot) -> None:
+    def _push(self, entry: Change | Snapshot | Rotation) -> None:
         self.undo_stack = (self.undo_stack + [entry])[-HISTORY_MAX:]
         while sum(isinstance(e, Snapshot) for e in self.undo_stack) > SNAPSHOT_MAX:
             self.undo_stack.pop(0)  # au-delà, on ne peut plus remonter aussi loin

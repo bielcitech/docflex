@@ -47,6 +47,8 @@ _PATHS = {
     "next": '<path d="M9.5 6l6 6-6 6"/>',
     "up": '<path d="M6 14.5l6-6 6 6"/>',
     "down": '<path d="M6 9.5l6 6 6-6"/>',
+    "rotate_left": '<path d="M4 12a8 8 0 1 0 2.6-5.9L4 8.5"/><path d="M4 4v4.5h4.5"/>',
+    "rotate_right": '<path d="M20 12a8 8 0 1 1-2.6-5.9L20 8.5"/><path d="M20 4v4.5h-4.5"/>',
     "minus": '<path d="M6 12h12"/>',
     "add": '<path d="M12 6v12M6 12h12"/>',
     "more": '<path d="M5.5 12h.01M12 12h.01M18.5 12h.01" stroke-width="3"/>',

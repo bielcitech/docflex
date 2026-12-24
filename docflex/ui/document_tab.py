@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
 
 from docflex.core import annotations as notes
 from docflex.core import editing, forms
-from docflex.core.annotations import MARKUPS, AnnotSpec, Change, History, Snapshot
+from docflex.core.annotations import MARKUPS, AnnotSpec, Change, History, Rotation, Snapshot
 from docflex.core.organize import render_thumbnail
 from docflex.core.reader import detect_headings, outline, search
 from docflex.core.recent import RecentStore
@@ -40,6 +40,7 @@ ZOOM_PRESETS = (("Largeur", "width"), ("Page entière", "page"), ("50 %", 0.5), 
 THUMB_WIDTH = 120
 SIDE_WIDTH = 180      # panneau latéral : une colonne de miniatures
 SEARCH_WIDTH = 200
+ROTATE_LEFT, ROTATE_RIGHT = "Ctrl+L", "Ctrl+R"
 
 YELLOW, BLUE, RED, BLACK = (1.0, 0.84, 0.0), (0.15, 0.45, 0.95), (0.9, 0.15, 0.15), (0.1, 0.1, 0.1)
 # Style de départ de chaque outil ; chaque outil retient ensuite le dernier style choisi.
@@ -65,6 +66,7 @@ class DocumentTab(QWidget):
         self.doc: pymupdf.Document | None = None
         self.path: Path | None = None
         self._loader: ThumbnailLoader | None = None
+        self._fresh_thumbs: set[int] = set()  # miniatures refaites depuis le document en mémoire
         self._hits: list = []
         self._hit = -1
         self._query = ""
@@ -109,6 +111,8 @@ class DocumentTab(QWidget):
             (QKeySequence.Delete, self.delete_selected),
             (QKeySequence(Qt.Key_Backspace), self.delete_selected),
             (QKeySequence(Qt.Key_Escape), self._escape),
+            (QKeySequence(ROTATE_LEFT), lambda: self.rotate(-90)),   # ⌘L / ⌘R, comme dans Aperçu
+            (QKeySequence(ROTATE_RIGHT), lambda: self.rotate(90)),
         ):
             shortcut = QShortcut(keys, self)
             shortcut.setContext(Qt.WidgetWithChildrenShortcut)
@@ -245,6 +249,12 @@ class DocumentTab(QWidget):
                                         lambda: self.canvas.zoom_by(1.2)))
         row.addWidget(separator())
 
+        row.addWidget(self._icon_button("rotate_left", f"Tourner la page à gauche ({_native(ROTATE_LEFT)})",
+                                        lambda: self.rotate(-90)))
+        row.addWidget(self._icon_button("rotate_right", f"Tourner la page à droite ({_native(ROTATE_RIGHT)})",
+                                        lambda: self.rotate(90)))
+        row.addWidget(separator())
+
         self.search_btn = self._icon_button("search", f"Rechercher ({_native(QKeySequence.Find)})",
                                             self.toggle_search)
         self.search_btn.setCheckable(True)
@@ -256,6 +266,9 @@ class DocumentTab(QWidget):
         menu = QMenu(more)
         menu.addAction("Imprimer…", self.print_document)
         menu.addAction("Enregistrer sous…", self.save_as)
+        menu.addSeparator()
+        menu.addAction("Tourner toutes les pages à gauche", lambda: self.rotate(-90, all_pages=True))
+        menu.addAction("Tourner toutes les pages à droite", lambda: self.rotate(90, all_pages=True))
         menu.addSeparator()
         menu.addAction("Fermer le document", self.close_requested.emit)
         more.setMenu(menu)
@@ -452,9 +465,15 @@ class DocumentTab(QWidget):
         placeholder.fill(Qt.white)
         for i in range(self.doc.page_count):
             QListWidgetItem(QIcon(placeholder), str(i + 1), self.thumbs).setTextAlignment(Qt.AlignHCenter)
+        self._fresh_thumbs.clear()
         self._loader = ThumbnailLoader(0, self.path, self, password=self._password)
-        self._loader.rendered.connect(self._on_thumbnail)
+        self._loader.rendered.connect(self._on_loaded_thumbnail)
         self._loader.start()
+
+    def _on_loaded_thumbnail(self, source: int, index: int, image: QImage) -> None:
+        """Le chargeur lit le fichier enregistré : une page déjà modifiée garde sa miniature à jour."""
+        if index not in self._fresh_thumbs:
+            self._on_thumbnail(source, index, image)
 
     def _on_thumbnail(self, _source: int, index: int, image: QImage) -> None:
         if index < self.thumbs.count():
@@ -730,18 +749,23 @@ class DocumentTab(QWidget):
             self._record(Change(page, spec, None, notes.xref_at(self.doc[page], index)))
 
     def undo(self) -> None:
-        if self.doc is not None:
-            self.field_editor.close(commit=False)
-            self.text_editor.close(commit=False)
-            self.canvas.select_annotation(None)
-            self._after_change(self.history.undo(self.doc))
+        self._step(self.history.undo_stack, self.history.undo)
 
     def redo(self) -> None:
-        if self.doc is not None:
-            self.field_editor.close(commit=False)
-            self.text_editor.close(commit=False)
-            self.canvas.select_annotation(None)
-            self._after_change(self.history.redo(self.doc))
+        self._step(self.history.redo_stack, self.history.redo)
+
+    def _step(self, stack: list, apply) -> None:
+        if self.doc is None:
+            return
+        self.field_editor.close(commit=False)
+        self.text_editor.close(commit=False)
+        self.canvas.select_annotation(None)
+        entry = stack[-1] if stack else None
+        page = apply(self.doc)
+        if isinstance(entry, Rotation):
+            self._after_rotation(entry)
+        else:
+            self._after_change(page)
 
     def _record(self, change: Change, keep_selection: bool = False) -> None:
         self.history.do(self.doc, change)
@@ -759,6 +783,49 @@ class DocumentTab(QWidget):
         self._refresh_annotations()
         self._set_dirty(True)
         self._refresh_bar()
+
+    # ------------------------------------------------- rotation
+
+    def rotate(self, angle: int, all_pages: bool = False) -> None:
+        """Tourne la page courante, ou toutes les pages, de ±90° : annulable, enregistré dans le PDF."""
+        if self.doc is None:
+            return
+        self.field_editor.close(commit=True)
+        self.text_editor.close(commit=True)
+        current = self.canvas.current_page
+        pages = tuple(range(self.doc.page_count)) if all_pages else (current,)
+        rotation = self.history.do(self.doc, Rotation(current, pages, angle))
+        self._after_rotation(rotation)
+        side = "gauche" if angle < 0 else "droite"
+        what = "Toutes les pages tournées" if all_pages else f"Page {current + 1} tournée"
+        self.status.setText(f"{what} à {side} ({_native(QKeySequence.Undo)} pour annuler).")
+
+    def _after_rotation(self, rotation: Rotation) -> None:
+        """Les pages tournées changent de dimensions : la toile est remise en page."""
+        self._redisplay(rotation.page)
+        for index in rotation.pages:
+            self._refresh_thumbnail(index)
+        if self._query:  # les résultats de recherche ont changé de place à l'écran
+            self._hits = search(self.doc, self._query)
+            self._hit = min(max(self._hit, 0), len(self._hits) - 1)
+            self.canvas.set_hits(self._hits)  # sans défiler jusqu'au résultat
+            self.canvas.current_hit = self._hit
+            self._show_count()
+        self._refresh_annotations()
+        self._set_dirty(True)
+        self._refresh_bar()
+
+    def _redisplay(self, page: int) -> None:
+        """Remet le document en page (dimensions changées, document remplacé), au même endroit."""
+        zoom, fit = self.canvas.zoom, self.canvas.fit
+        self.canvas.set_document(self.doc)
+        self.canvas.go_to(page)
+        if fit:
+            self.canvas.set_fit(fit)  # ajusté sur la page affichée, qui a pu tourner
+        else:
+            self.canvas.set_zoom(zoom)
+        self.canvas.go_to(page)
+        self.canvas.set_tool(self.tool)
 
     # ------------------------------------------------- édition du contenu
 
@@ -787,15 +854,9 @@ class DocumentTab(QWidget):
         doc = pymupdf.open("pdf", data)
         if doc.needs_pass and self._password:
             doc.authenticate(self._password)
-        page, zoom, fit = self.canvas.current_page, self.canvas.zoom, self.canvas.fit
+        page = self.canvas.current_page
         old, self.doc = self.doc, doc
-        self.canvas.set_document(doc)
-        if fit:
-            self.canvas.set_fit(fit)
-        else:
-            self.canvas.set_zoom(zoom)
-        self.canvas.go_to(page)
-        self.canvas.set_tool(self.tool)
+        self._redisplay(page)
         old.close()
 
     def _set_edit_style(self, **changes) -> None:
@@ -958,6 +1019,7 @@ class DocumentTab(QWidget):
             self.canvas.select_annotation((page, index))
 
     def _refresh_thumbnail(self, page: int) -> None:
+        self._fresh_thumbs.add(page)
         pix = render_thumbnail(self.doc, page)
         self._on_thumbnail(0, page, QImage(pix.samples, pix.width, pix.height, pix.stride, QImage.Format_RGB888).copy())
 
