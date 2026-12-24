@@ -1,16 +1,23 @@
 ; Installeur Windows de DocFlex (Inno Setup 6 : https://jrsoftware.org/isinfo.php)
 ; Prérequis : dist\DocFlex\ produit par « pyinstaller docflex.spec ».
-; Compilation : iscc /DAppVersion=0.1.0 packaging\windows\docflex.iss
+; Compilation : iscc /DAppVersion=0.2.0 packaging\windows\docflex.iss
 
 #ifndef AppVersion
-  #define AppVersion "0.1.0"
+  #define AppVersion "0.2.0"
 #endif
 
 [Setup]
 AppId={{6F3B2C1E-8D4A-4E7B-9C21-5A0D3F8E1B47}
 AppName=DocFlex
 AppVersion={#AppVersion}
-AppPublisher=XenoviaLabs
+AppPublisher=XENOVIA LABS SARL
+AppPublisherURL=https://xenovialabs.com
+AppSupportURL=https://xenovialabs.com/produits/docflex
+AppUpdatesURL=https://xenovialabs.com/produits/docflex
+AppCopyright=© XENOVIA LABS SARL — RCCM CI-ABJ-03-2025-B13-08081
+AppContact=contact@xenovialabs.com
+VersionInfoCompany=XENOVIA LABS SARL
+VersionInfoVersion={#AppVersion}
 DefaultDirName={autopf}\DocFlex
 DefaultGroupName=DocFlex
 DisableProgramGroupPage=yes

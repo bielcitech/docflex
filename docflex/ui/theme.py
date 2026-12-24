@@ -66,6 +66,12 @@ QToolTip {{
 #sidebar QLabel#navHeader {{
     color: {subtle}; font-size: 11px; font-weight: 700; padding: 14px 12px 6px 12px;
 }}
+#sidebar QPushButton#creditLink {{
+    border: none; background: transparent; padding: 4px 8px; font-size: 12px; color: {subtle}; text-align: left;
+}}
+#sidebar QPushButton#creditLink:hover {{ color: {accent_text}; }}
+#aboutDialog QLabel#aboutHeader {{ color: {subtle}; font-size: 11px; font-weight: 700; padding-top: 4px; }}
+#aboutDialog QFrame#aboutRule {{ border: none; background: {border}; max-height: 1px; }}
 #navButton {{
     text-align: left; padding: 10px 12px; border: none; border-radius: 8px;
     background: transparent; font-size: 14px; font-weight: 500; color: {muted};
@@ -303,6 +309,8 @@ class Theme(QObject):
             (QPalette.HighlightedText, "on_accent"), (QPalette.ToolTipBase, "surface"), (QPalette.ToolTipText, "text"),
         ]:
             palette.setColor(role, QColor(t[token]))
+        palette.setColor(QPalette.Link, QColor(t["accent_text"]))
+        palette.setColor(QPalette.LinkVisited, QColor(t["accent_text"]))
         palette.setColor(QPalette.Disabled, QPalette.Text, QColor(t["muted"]))
         palette.setColor(QPalette.Disabled, QPalette.ButtonText, QColor(t["muted"]))
         self._app.setPalette(palette)

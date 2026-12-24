@@ -8,6 +8,7 @@ import sys
 
 sys.path.insert(0, SPECPATH)
 from docflex import APP_NAME, __version__  # noqa: E402
+from docflex.about import COMPANY, PRODUCT_PAGE, copyright_line  # noqa: E402
 
 # Modules optionnels de PyMuPDF (analyse de mise en page par IA, ~100 Mo),
 # jamais utilisés par DocFlex. Vérifié par : DOCFLEX_BLOCK_OPTIONAL=1 pytest
@@ -45,6 +46,31 @@ a = Analysis(
 )
 pyz = PYZ(a.pure)
 
+# Windows : éditeur, version et copyright dans les propriétés de DocFlex.exe (onglet « Détails »).
+VERSION_FILE = None
+if sys.platform == "win32":
+    numbers = tuple(int(n) for n in __version__.split(".")) + (0,)
+    os.makedirs(workpath, exist_ok=True)
+    VERSION_FILE = os.path.join(workpath, "version_info.txt")
+    with open(VERSION_FILE, "w", encoding="utf-8") as f:
+        f.write(f"""VSVersionInfo(
+  ffi=FixedFileInfo(filevers={numbers}, prodvers={numbers}),
+  kids=[
+    StringFileInfo([StringTable('040C04B0', [
+      StringStruct('CompanyName', {COMPANY['legal_name']!r}),
+      StringStruct('FileDescription', {APP_NAME + ' — documents hors ligne'!r}),
+      StringStruct('FileVersion', {__version__!r}),
+      StringStruct('InternalName', {APP_NAME!r}),
+      StringStruct('LegalCopyright', {copyright_line()!r}),
+      StringStruct('OriginalFilename', {APP_NAME + '.exe'!r}),
+      StringStruct('ProductName', {APP_NAME!r}),
+      StringStruct('ProductVersion', {__version__!r}),
+      StringStruct('Comments', {PRODUCT_PAGE!r})])]),
+    VarFileInfo([VarStruct('Translation', [0x040C, 1200])])
+  ]
+)
+""")
+
 exe = EXE(
     pyz,
     a.scripts,
@@ -56,6 +82,7 @@ exe = EXE(
     upx=False,
     console=False,
     icon=ICON,
+    version=VERSION_FILE,
     codesign_identity=SIGN_IDENTITY,
     entitlements_file=ENTITLEMENTS,
 )
@@ -72,6 +99,7 @@ if sys.platform == "darwin":
         info_plist={
             "CFBundleDisplayName": APP_NAME,
             "CFBundleShortVersionString": __version__,
+            "NSHumanReadableCopyright": f"{copyright_line()} — {COMPANY['website']}",
             "NSHighResolutionCapable": True,
             "NSRequiresAquaSystemAppearance": False,  # suit le mode sombre
             "LSMinimumSystemVersion": "11.0",

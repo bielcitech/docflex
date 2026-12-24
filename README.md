@@ -3,6 +3,9 @@
 Outil de bureau hors ligne pour convertir et manipuler des documents (PDF, images, Excel, CSV, Word…).
 Interface PySide6 (Qt), moteur PyMuPDF. Fonctionne sur macOS et Windows.
 
+Un produit gratuit de **Xenovia Labs** (XENOVIA LABS SARL, Abidjan) :
+[xenovialabs.com/produits/docflex](https://xenovialabs.com/produits/docflex).
+
 ## Développement
 
 ```bash
@@ -209,6 +212,13 @@ Sans certificat, le DMG est produit non signé : au premier lancement, macOS dem
 → Ouvrir. L'installeur Windows n'est pas signé : SmartScreen affiche « Informations
 complémentaires → Exécuter quand même ».
 
+## Éditeur
+
+DocFlex est édité par XENOVIA LABS SARL (SARLU au capital de 1 000 000 FCFA, RCCM CI-ABJ-03-2025-B13-08081,
+Cocody Angré, Abidjan, Côte d’Ivoire) · [xenovialabs.com](https://xenovialabs.com) · contact@xenovialabs.com.
+Ces informations vivent dans `docflex/about.py` : fenêtre « À propos » (lien en bas de la barre latérale,
+menu DocFlex sur macOS), copyright du `Info.plist`, propriétés de `DocFlex.exe` et éditeur de l'installeur Windows.
+
 ## Icône
 
 Dessin vectoriel dans `packaging/icon/build_icons.py` (source SVG écrite dans `packaging/icon/docflex.svg`).
@@ -222,5 +232,5 @@ DocFlex est un logiciel libre distribué sous licence **GNU AGPL-3.0 ou ultérie
 modifier et le redistribuer selon ses termes ; toute version modifiée distribuée doit l'être sous la
 même licence, avec son code source.
 
-Téléchargement des installeurs : [xenotools.pro/outils/docflex](https://www.xenotools.pro/outils/docflex)
+Téléchargement des installeurs : [xenovialabs.com/produits/docflex](https://xenovialabs.com/produits/docflex)
 ou les [releases GitHub](https://github.com/bielcitech/docflex/releases).

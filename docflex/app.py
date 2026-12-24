@@ -6,12 +6,13 @@ import sys
 from pathlib import Path
 
 from PySide6.QtCore import QEasingCurve, QEvent, QRect, QSize, Qt, QTimer, QVariantAnimation
-from PySide6.QtGui import QIcon, QKeySequence, QPixmap, QShortcut
+from PySide6.QtGui import QAction, QIcon, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (
     QApplication, QButtonGroup, QFrame, QHBoxLayout, QMainWindow, QStackedWidget, QVBoxLayout, QWidget,
 )
 
 from docflex import APP_NAME, __version__
+from docflex.about import COMPANY
 from docflex.core import office
 from docflex.ui import motion, theme
 from docflex.ui.icons import icon
@@ -41,6 +42,7 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(APP_NAME)
         self.resize(1280, 840)
         self.setMinimumSize(1024, 700)
+        self._install_menu()
 
         self.views: dict[str, QWidget] = {
             "reader": ReaderView(),
@@ -238,9 +240,28 @@ class MainWindow(QMainWindow):
         appearance.currentIndexChanged.connect(lambda _: self._set_appearance(appearance.currentData()))
         box.addWidget(appearance)
         layout.addWidget(footer)
+        # Éditeur : un clic ouvre « À propos » (mentions légales, contact, licence).
+        credit = button(f"À propos  ·  {COMPANY['brand']}", on_click=self.show_about)
+        credit.setObjectName("creditLink")
+        credit.setToolTip(f"{APP_NAME} est un produit {COMPANY['legal_name']} : contact, mentions légales, licence")
+        layout.addSpacing(2)
+        layout.addWidget(credit)
         theme.current().changed.connect(self._paint_nav)
         bar.installEventFilter(self)
         return bar
+
+    def show_about(self) -> None:
+        from docflex.ui.about_dialog import AboutDialog
+        AboutDialog(self).exec()
+
+    def _install_menu(self) -> None:
+        """macOS : « À propos de DocFlex » dans le menu de l'application (rôle About). Ailleurs, pas de barre de menus."""
+        if QApplication.platformName() != "cocoa":  # hors macOS natif (ex. tests « offscreen ») : rien
+            return
+        about = QAction(f"À propos de {APP_NAME}", self)
+        about.setMenuRole(QAction.AboutRole)
+        about.triggered.connect(self.show_about)
+        self.menuBar().addMenu("Aide").addAction(about)
 
     def _place_nav_indicator(self, animated: bool = False) -> None:
         current = next((b for b in self.nav_buttons.values() if b.isChecked()), None)
