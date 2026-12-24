@@ -10,7 +10,7 @@ import os
 from pathlib import Path
 
 import pymupdf
-from PySide6.QtCore import QEvent, QSize, Qt, QUrl, Signal
+from PySide6.QtCore import QEvent, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QIcon, QImage, QKeySequence, QPixmap, QShortcut
 from PySide6.QtPrintSupport import QPrintDialog, QPrinter
 from PySide6.QtWidgets import (
@@ -37,7 +37,9 @@ from docflex.ui.widgets import SegmentedControl, button, choose, label, separato
 
 ZOOM_PRESETS = (("Largeur", "width"), ("Page entière", "page"), ("50 %", 0.5), ("75 %", 0.75),
                 ("100 %", 1.0), ("125 %", 1.25), ("150 %", 1.5), ("200 %", 2.0), ("300 %", 3.0), ("400 %", 4.0))
-THUMB_WIDTH = 120
+THUMB_RENDER = 400    # px de large : net sur écran Retina jusqu'à 200 points de miniature
+THUMB_PAD = 2         # en plus du rembourrage de la liste, de chaque côté d'une miniature
+THUMB_LABEL = 34      # numéro de page sous la miniature, et un peu d'air avant la suivante
 SIDE_WIDTH = 180      # panneau latéral : une colonne de miniatures
 SEARCH_WIDTH = 200
 ROTATE_LEFT, ROTATE_RIGHT = "Ctrl+L", "Ctrl+R"
@@ -67,6 +69,12 @@ class DocumentTab(QWidget):
         self.path: Path | None = None
         self._loader: ThumbnailLoader | None = None
         self._fresh_thumbs: set[int] = set()  # miniatures refaites depuis le document en mémoire
+        self._thumb_images: dict[int, QImage] = {}  # rendus d'origine, remis à l'échelle du panneau
+        self._thumb_width = SIDE_WIDTH - 40
+        self._rescale_timer = QTimer(self)  # pendant un redimensionnement, une seule remise à l'échelle
+        self._rescale_timer.setSingleShot(True)
+        self._rescale_timer.setInterval(60)
+        self._rescale_timer.timeout.connect(self._rescale_thumbnails)
         self._hits: list = []
         self._hit = -1
         self._query = ""
@@ -140,10 +148,9 @@ class DocumentTab(QWidget):
         self.thumbs.setFlow(QListWidget.TopToBottom)
         self.thumbs.setWrapping(False)
         self.thumbs.setMovement(QListWidget.Static)
-        self.thumbs.setIconSize(QSize(THUMB_WIDTH, round(THUMB_WIDTH * 1.414)))
-        self.thumbs.setGridSize(QSize(THUMB_WIDTH + 24, round(THUMB_WIDTH * 1.414) + 30))
+        self.thumbs.setIconSize(QSize(self._thumb_width, round(self._thumb_width * 1.414)))
         self.thumbs.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.thumbs.viewport().installEventFilter(self)  # miniatures centrées dans la largeur du panneau
+        self.thumbs.viewport().installEventFilter(self)  # miniatures à la largeur du panneau
         self.thumbs.itemClicked.connect(lambda item: self.canvas.go_to(self.thumbs.row(item)))
         self.outline = QTreeWidget()
         self.outline.setHeaderHidden(True)
@@ -339,15 +346,40 @@ class DocumentTab(QWidget):
 
     def eventFilter(self, obj, event) -> bool:
         if event.type() == QEvent.Resize and obj is self.thumbs.viewport():
-            grid = self.thumbs.gridSize()
-            self.thumbs.setGridSize(QSize(max(obj.width() - 1, THUMB_WIDTH + 24), grid.height()))
+            self._fit_thumbnails()
         return super().eventFilter(obj, event)
+
+    def _fit_thumbnails(self) -> None:
+        """Les miniatures occupent toute la largeur du panneau, à une petite marge près.
+
+        La largeur se calcule sur la liste entière, barre de défilement réservée : qu'elle
+        apparaisse ou non ne change pas la taille des miniatures (pas d'oscillation)."""
+        lst = self.thumbs
+        scrollbar = lst.verticalScrollBar().sizeHint().width()
+        width = max(60, lst.width() - 2 * lst.frameWidth() - scrollbar - 2 * THUMB_PAD)
+        if width != self._thumb_width:
+            self._thumb_width = width
+            lst.setIconSize(QSize(width, round(width * 1.414)))
+            self._rescale_timer.start()
+        # Chaque case prend toute la largeur visible : Qt y centre la miniature.
+        cell = self._thumb_cell()
+        lst.setGridSize(cell)
+        for row in range(lst.count()):
+            lst.item(row).setSizeHint(cell)
+
+    def _thumb_cell(self) -> QSize:
+        return QSize(max(self.thumbs.viewport().width(), self._thumb_width),
+                     round(self._thumb_width * 1.414) + THUMB_LABEL)
+
+    def _rescale_thumbnails(self) -> None:
+        for index, image in self._thumb_images.items():
+            self._show_thumbnail(index, image)
 
     def _paint_icons(self) -> None:
         t = theme.current()
         for value, name in (("pages", "pages"), ("outline", "bookmark"), ("notes", "note")):
             btn = self.side_mode._buttons[value]
-            btn.setIcon(icon(name, t.color("on_accent") if btn.isChecked() else t.color("text")))
+            btn.setIcon(icon(name, t.color("text") if btn.isChecked() else t.color("muted")))
         color = t.color("text")
         for bar in (self.top_bar, self.bottom_bar, self.search_bar):
             for btn in bar.findChildren(QPushButton):
@@ -461,12 +493,15 @@ class DocumentTab(QWidget):
         self._fit_side()
 
     def _fill_thumbnails(self) -> None:
-        placeholder = QPixmap(THUMB_WIDTH, round(THUMB_WIDTH * 1.414))
+        self._thumb_images.clear()
+        placeholder = QPixmap(self._thumb_width, round(self._thumb_width * 1.414))
         placeholder.fill(Qt.white)
         for i in range(self.doc.page_count):
-            QListWidgetItem(QIcon(placeholder), str(i + 1), self.thumbs).setTextAlignment(Qt.AlignHCenter)
+            item = QListWidgetItem(QIcon(placeholder), str(i + 1), self.thumbs)
+            item.setTextAlignment(Qt.AlignHCenter)
+            item.setSizeHint(self._thumb_cell())
         self._fresh_thumbs.clear()
-        self._loader = ThumbnailLoader(0, self.path, self, password=self._password)
+        self._loader = ThumbnailLoader(0, self.path, self, password=self._password, width=THUMB_RENDER)
         self._loader.rendered.connect(self._on_loaded_thumbnail)
         self._loader.start()
 
@@ -477,8 +512,13 @@ class DocumentTab(QWidget):
 
     def _on_thumbnail(self, _source: int, index: int, image: QImage) -> None:
         if index < self.thumbs.count():
+            self._thumb_images[index] = image
+            self._show_thumbnail(index, image)
+
+    def _show_thumbnail(self, index: int, image: QImage) -> None:
+        if index < self.thumbs.count():
             ratio = self.thumbs.devicePixelRatioF()  # écran Retina : deux fois plus de pixels
-            pixmap = QPixmap.fromImage(image.scaledToWidth(round(THUMB_WIDTH * ratio), Qt.SmoothTransformation))
+            pixmap = QPixmap.fromImage(image.scaledToWidth(round(self._thumb_width * ratio), Qt.SmoothTransformation))
             pixmap.setDevicePixelRatio(ratio)
             thumb = QIcon(pixmap)
             thumb.addPixmap(pixmap, QIcon.Selected)
@@ -1020,7 +1060,7 @@ class DocumentTab(QWidget):
 
     def _refresh_thumbnail(self, page: int) -> None:
         self._fresh_thumbs.add(page)
-        pix = render_thumbnail(self.doc, page)
+        pix = render_thumbnail(self.doc, page, THUMB_RENDER)
         self._on_thumbnail(0, page, QImage(pix.samples, pix.width, pix.height, pix.stride, QImage.Format_RGB888).copy())
 
     # ------------------------------------------------- enregistrement

@@ -25,14 +25,15 @@ class FloatingBar(QFrame):
         self.row.setContentsMargins(6, 6, 6, 6)
         self.row.setSpacing(3)
         self._shadow = QGraphicsDropShadowEffect(self)
-        self._shadow.setBlurRadius(26)
-        self._shadow.setOffset(0, 4)
+        self._shadow.setBlurRadius(36)
+        self._shadow.setOffset(0, 10)
         self.setGraphicsEffect(self._shadow)
         theme.current().changed.connect(self._on_theme)
         self._on_theme()
 
     def _on_theme(self) -> None:
-        self._shadow.setColor(QColor(0, 0, 0, 150 if theme.current().scheme == "dark" else 38))
+        dark = theme.current().scheme == "dark"
+        self._shadow.setColor(QColor(0, 0, 0, 160) if dark else QColor(145, 158, 171, 90))
 
 
 class Toast(QLabel):
@@ -154,7 +155,8 @@ class FloatingOverlay(QObject):
             bar.move((width - bar.width()) // 2, round(hidden_y + (shown_y - hidden_y) * self.shown))
             bar.setVisible(self.shown > 0)
             bar.raise_()
-            heights.append(hint.height() + MARGIN + GAP)
+            # Place réservée au document : seulement tant que la barre est là (rangée, plus rien).
+            heights.append(round((hint.height() + MARGIN + GAP) * self.shown))
         self._place_drawer()
         self._place_toast(width, height)
         insets = tuple(heights)

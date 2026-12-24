@@ -21,6 +21,8 @@ from docflex.core.split import open_pdf
 from docflex.core.tasks import Cancelled, Report
 from docflex.ui.crop_dialog import CropDialog
 from docflex.ui.page_grid import PageGrid, ThumbnailLoader
+from docflex.ui import theme
+from docflex.ui.icons import icon
 from docflex.ui.widgets import FileList, TaskPanel, ViewHeader, ask, button, label
 from docflex.utils.files import unique_path
 
@@ -137,6 +139,11 @@ class OrganizeView(QWidget):
         }
         for key, widget in self.actions.items():
             widget.setToolTip(tips[key])
+        for key in ("left", "right"):  # icônes de rotation, comme dans le lecteur
+            self.actions[key].setText("")
+            self.actions[key].setFixedSize(34, 32)
+        theme.current().changed.connect(self._paint_icons)
+        self._paint_icons()
 
         self.grid = PageGrid()
         self.grid.itemSelectionChanged.connect(self._refresh_actions)
@@ -243,6 +250,11 @@ class OrganizeView(QWidget):
         return self._docs[source]
 
     # --------------------------------------------------- édition
+
+    def _paint_icons(self) -> None:
+        color = theme.current().color("text")
+        self.actions["left"].setIcon(icon("rotate_left", color, 18))
+        self.actions["right"].setIcon(icon("rotate_right", color, 18))
 
     def rotate(self, degrees: int) -> None:
         if self.grid.selected_rows():

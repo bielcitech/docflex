@@ -21,9 +21,11 @@ class ThumbnailLoader(QThread):
 
     rendered = Signal(int, int, QImage)  # source, page, image
 
-    def __init__(self, source: int, path: Path, parent=None, password: str | None = None) -> None:
+    def __init__(self, source: int, path: Path, parent=None, password: str | None = None,
+                 width: int | None = None) -> None:
         super().__init__(parent)
         self._source = source
+        self._width = width  # largeur du rendu en pixels ; None : celle de la grille d'organisation
         self._path = path
         self._password = password  # PDF protégé : le mot de passe déjà saisi par l'utilisateur
 
@@ -35,7 +37,7 @@ class ThumbnailLoader(QThread):
             for index in range(doc.page_count):
                 if self.isInterruptionRequested():
                     return
-                pix = render_thumbnail(doc, index)
+                pix = render_thumbnail(doc, index, self._width) if self._width else render_thumbnail(doc, index)
                 image = QImage(pix.samples, pix.width, pix.height, pix.stride, QImage.Format_RGB888).copy()
                 self.rendered.emit(self._source, index, image)
 

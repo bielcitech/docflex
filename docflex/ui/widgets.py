@@ -66,10 +66,32 @@ def separator() -> QFrame:
     return line
 
 
-def card() -> QFrame:
+def card(elevated: bool = True) -> QFrame:
+    """Carte blanche aux coins arrondis ; `elevated` : ombre douce dessous."""
     frame = QFrame()
     frame.setObjectName("card")
+    if elevated:
+        theme.elevate(frame)
     return frame
+
+
+class IconTile(QLabel):
+    """Icône posée sur une pastille teintée (vert, bleu, ambre, rouge ou violet), suivant le thème."""
+
+    def __init__(self, name: str, tone: str = "primary", size: int = 44, glyph: int = 22) -> None:
+        super().__init__()
+        self.setObjectName("iconTile")
+        self.setProperty("tone", tone)
+        self.setFixedSize(size, size)
+        self.setAlignment(Qt.AlignCenter)
+        self._name, self._tone, self._glyph = name, tone, glyph
+        theme.current().changed.connect(self.repaint_icon)
+        self.repaint_icon()
+
+    def repaint_icon(self) -> None:
+        from docflex.ui.icons import icon  # icons dépend de Qt Svg : chargé à la demande
+        color = theme.current().color(f"{self._tone}_icon")
+        self.setPixmap(icon(self._name, color, self._glyph).pixmap(self._glyph, self._glyph))
 
 
 def combo(choices: Iterable[tuple[str, Any]], default: int = 0, width: int = 280) -> QComboBox:
@@ -99,9 +121,13 @@ class SegmentedControl(QWidget):
 
     def __init__(self, options: Iterable[tuple[str, str]], expand: bool = False) -> None:  # (libellé, valeur)
         super().__init__()
+        # Pastille grise qui contient les segments ; le segment choisi ressort en clair.
+        self.setObjectName("segmented")
+        self.setAttribute(Qt.WA_StyledBackground)
+        self.setSizePolicy(QSizePolicy.Expanding if expand else QSizePolicy.Maximum, QSizePolicy.Fixed)
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
+        layout.setContentsMargins(3, 3, 3, 3)
+        layout.setSpacing(2)
         self._group = QButtonGroup(self)
         self._buttons: dict[str, QPushButton] = {}
         options = list(options)
@@ -115,8 +141,6 @@ class SegmentedControl(QWidget):
             if expand:  # segments de même largeur sur toute la place disponible
                 btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
             layout.addWidget(btn)
-        if not expand:
-            layout.addStretch()
 
     def value(self) -> str:
         return next(v for v, b in self._buttons.items() if b.isChecked())
@@ -204,21 +228,26 @@ class FileList(QFrame):
         layout = QVBoxLayout(page)
         layout.setAlignment(Qt.AlignCenter)
         layout.setSpacing(6)
-        icon = label("⇪", "muted")
-        icon.setStyleSheet("font-size: 30px;")
+        tile = IconTile("upload", "primary", size=64, glyph=30)
+        tile.setStyleSheet("border-radius: 32px;")
         what = "un fichier" if self._single else "vos fichiers"
         hint = label(f"Glissez-déposez {what} ici")
-        hint.setStyleSheet("font-size: 15px; font-weight: 600;")
+        hint.setStyleSheet("font-size: 16px; font-weight: 700;")
+        formats = ", ".join(sorted(e.upper() for e in self._accepted)[:6]) + ("…" if len(self._accepted) > 6 else "")
         browse = button("Parcourir…", on_click=self.browse)
-        for widget in (icon, hint, label("ou", "muted")):
+        layout.addWidget(tile, alignment=Qt.AlignCenter)
+        layout.addSpacing(8)
+        for widget in (hint, label(f"ou choisissez-les sur cet ordinateur · {formats}" if not self._single
+                                   else f"ou choisissez-le sur cet ordinateur · {formats}", "muted")):
             layout.addWidget(widget, alignment=Qt.AlignCenter)
+        layout.addSpacing(8)
         layout.addWidget(browse, alignment=Qt.AlignCenter)
         return page
 
     def _build_list(self) -> QWidget:
         page = QWidget()
         layout = QVBoxLayout(page)
-        layout.setContentsMargins(12, 10, 12, 10)
+        layout.setContentsMargins(16, 14, 16, 12)
         bar = QHBoxLayout()
         self._count = label("", "field")
         bar.addWidget(self._count)
@@ -240,7 +269,7 @@ class FileList(QFrame):
         row = QFrame()
         row.setObjectName("fileRow")
         layout = QHBoxLayout(row)
-        layout.setContentsMargins(8, 5, 6, 5)
+        layout.setContentsMargins(10, 7, 8, 7)
         badge = QLabel(ext_of(path).upper())
         badge.setObjectName("badge")
         badge.setAlignment(Qt.AlignCenter)
@@ -386,6 +415,7 @@ class TaskPanel(QWidget):
         layout.addLayout(bar)
 
         self.log = QTextEdit()
+        self.log.setObjectName("log")
         self.log.setReadOnly(True)
         self.log.setFixedHeight(log_height)
         layout.addWidget(self.log)

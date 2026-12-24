@@ -369,7 +369,7 @@ class DocumentCanvas(QGraphicsView):
             self._render_next()
 
     def _on_theme(self) -> None:
-        self.setBackgroundBrush(QColor(theme.current().color("surface2")))
+        self.setBackgroundBrush(QColor(theme.current().color("canvas")))
         for item in self.pages:
             item.update()
 

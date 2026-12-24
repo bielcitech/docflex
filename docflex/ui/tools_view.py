@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Callable
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QEasingCurve, Qt, QVariantAnimation
 from PySide6.QtWidgets import (
     QCheckBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLineEdit, QSizePolicy, QSpinBox, QStackedWidget,
     QVBoxLayout, QWidget,
@@ -15,7 +15,8 @@ from docflex.core import pdf_tools
 from docflex.core.tasks import Cancelled, Progress, Report
 from docflex.ui.tool_page import FileJob, ToolPage, dest_dir
 from docflex.ui.tools_extra import BlankPagesPage, ComparePage, FlattenPage, RedactPage, SignPage
-from docflex.ui.widgets import SegmentedControl, TaskPanel, ViewHeader, button, combo, label
+from docflex.ui import theme
+from docflex.ui.widgets import IconTile, SegmentedControl, TaskPanel, ViewHeader, button, combo, label
 from docflex.utils.files import unique_path
 
 # --------------------------------------------------------------- fusion
@@ -359,26 +360,56 @@ TOOLS = (
     ("flatten", "Aplatir", "Figer formulaires et annotations dans les pages", FlattenPage),
 )
 COLUMNS = 3
+# Pastille de chaque carte : icône et teinte, pour reconnaître un outil d'un coup d'œil.
+TILES = {
+    "merge": "primary", "watermark": "info", "numbering": "secondary", "sign": "warning",
+    "password": "error", "redact": "error", "ocr": "info", "compare": "secondary",
+    "blank": "warning", "images": "primary", "metadata": "info", "flatten": "secondary",
+}
 
 
 class ToolCard(QFrame):
     """Carte cliquable de la grille d'accueil."""
 
-    def __init__(self, title: str, description: str, on_click) -> None:
+    def __init__(self, title: str, description: str, on_click, key: str = "") -> None:
         super().__init__()
         self.setObjectName("toolCard")
         self.setAttribute(Qt.WA_Hover)  # nécessaire pour le style :hover d'un QFrame
         self.setCursor(Qt.PointingHandCursor)
         self.setFocusPolicy(Qt.StrongFocus)
+        self.setMinimumHeight(150)
+        self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self._on_click = on_click
+        self._shadow = theme.elevate(self)
+        self._lift = QVariantAnimation(self)  # au survol, la carte se soulève
+        self._lift.setDuration(160)
+        self._lift.setEasingCurve(QEasingCurve.OutCubic)
+        self._lift.valueChanged.connect(self._shadow.lift)
         box = QVBoxLayout(self)
-        box.setContentsMargins(16, 14, 16, 14)
+        box.setContentsMargins(20, 20, 20, 18)
         box.setSpacing(4)
+        if key:
+            box.addWidget(IconTile(f"tool_{key}", TILES.get(key, "primary")))
+            box.addSpacing(10)
         name = label(title)
-        name.setStyleSheet("font-size: 15px; font-weight: 600;")
+        name.setObjectName("cardTitle")
         box.addWidget(name)
         box.addWidget(label(description, "muted", wrap=True))
         box.addStretch()
+
+    def _animate(self, target: float) -> None:
+        self._lift.stop()
+        self._lift.setStartValue(self._shadow.amount)
+        self._lift.setEndValue(target)
+        self._lift.start()
+
+    def enterEvent(self, event) -> None:
+        self._animate(1.0)
+        super().enterEvent(event)
+
+    def leaveEvent(self, event) -> None:
+        self._animate(0.0)
+        super().leaveEvent(event)
 
     def mouseReleaseEvent(self, event) -> None:
         if event.button() == Qt.LeftButton and self.rect().contains(event.position().toPoint()):
@@ -396,7 +427,7 @@ class ToolsView(QWidget):
         super().__init__()
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(12)
+        layout.setSpacing(16)
         self.header = ViewHeader("Outils PDF", "Choisissez un outil. Tout est traité sur cet ordinateur.")
         layout.addWidget(self.header)
 
@@ -415,16 +446,18 @@ class ToolsView(QWidget):
         self.stack = QStackedWidget()
         index = QWidget()
         grid = QGridLayout(index)
-        grid.setContentsMargins(0, 4, 0, 0)
-        grid.setSpacing(12)
+        grid.setContentsMargins(0, 8, 0, 0)
+        grid.setSpacing(20)
         self.pages: dict[str, QWidget] = {}
         self._titles: dict[str, tuple[str, str]] = {}
         for i, (key, title, description, page_class) in enumerate(TOOLS):
-            grid.addWidget(ToolCard(title, description, lambda k=key: self.show_tool(k)), i // COLUMNS, i % COLUMNS)
+            grid.addWidget(ToolCard(title, description, lambda k=key: self.show_tool(k), key), i // COLUMNS, i % COLUMNS)
             self.pages[key] = page_class()
             self._titles[key] = (title, description)
             self.stack.addWidget(self.pages[key])
         grid.setRowStretch(len(TOOLS) // COLUMNS + 1, 1)
+        for column in range(COLUMNS):  # colonnes de même largeur, quel que soit le texte
+            grid.setColumnStretch(column, 1)
         self.index = index
         self.stack.insertWidget(0, index)
         layout.addWidget(self.stack, 1)

@@ -134,10 +134,12 @@ def test_navigation_and_theme(window):
 
 
 def test_sidebar_toggle_animates_and_is_remembered(window, qtbot):
-    assert window.sidebar_visible and window.sidebar.width() == 224
+    from docflex.app import SIDEBAR_WIDTH
+
+    assert window.sidebar_visible and window.sidebar.width() == SIDEBAR_WIDTH
     window.toggle_sidebar()
     qtbot.wait(60)
-    assert 0 < window.sidebar.width() < 224  # en cours d'animation
+    assert 0 < window.sidebar.width() < SIDEBAR_WIDTH  # en cours d'animation
     qtbot.waitUntil(lambda: window.sidebar.isHidden(), timeout=2000)
     assert window.sidebar_handle.text() == "›"
 
@@ -149,5 +151,5 @@ def test_sidebar_toggle_animates_and_is_remembered(window, qtbot):
     assert other.sidebar.isHidden()
 
     window.set_sidebar_visible(True)
-    qtbot.waitUntil(lambda: window.sidebar.width() == 224, timeout=2000)
+    qtbot.waitUntil(lambda: window.sidebar.width() == SIDEBAR_WIDTH, timeout=2000)
     assert not window.sidebar.isHidden() and window.sidebar_handle.text() == "‹"

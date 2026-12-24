@@ -5,7 +5,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QEasingCurve, QEvent, Qt, QVariantAnimation
+from PySide6.QtCore import QEasingCurve, QEvent, QSize, Qt, QVariantAnimation
 from PySide6.QtGui import QIcon, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (
     QApplication, QButtonGroup, QFrame, QHBoxLayout, QMainWindow, QStackedWidget, QVBoxLayout, QWidget,
@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
 from docflex import APP_NAME, __version__
 from docflex.core import office
 from docflex.ui import theme
+from docflex.ui.icons import icon
 from docflex.ui.compress_view import CompressView
 from docflex.ui.convert_view import ConvertView
 from docflex.ui.organize_view import OrganizeView
@@ -25,8 +26,11 @@ from docflex.ui.widgets import ask, button, combo, label
 
 APPEARANCES = (("Système", "system"), ("Clair", "light"), ("Sombre", "dark"))
 ICON = Path(__file__).resolve().parent / "ui" / "assets" / "icon.png"
-SIDEBAR_WIDTH = 224
+SIDEBAR_WIDTH = 232
 SIDEBAR_ANIMATION_MS = 220
+PAGE_MARGINS = (4, 28, 28, 28)   # la poignée de la barre latérale fait la marge gauche
+READER_MARGIN = 10               # lecteur : onglets et document au plus près des bords, même marge partout
+HANDLE_TOP = 30                  # poignée alignée sur le titre des vues
 # Raccourci habituel : ⌃⌘S sur Mac (Finder, Xcode) ; Ctrl+Alt+S ailleurs. Qt : « Ctrl » = ⌘, « Meta » = ⌃.
 SIDEBAR_SHORTCUT = "Meta+Ctrl+S" if sys.platform == "darwin" else "Ctrl+Alt+S"
 
@@ -46,9 +50,11 @@ class MainWindow(QMainWindow):
             "compress": CompressView(),
             "tools": ToolsView(),
         }
+        # (rubrique, [(clé, libellé)]) : les rubriques titrent le menu, comme dans un tableau de bord.
         nav = (
-            ("reader", "Lire et annoter"), ("convert", "Convertir"), ("split", "Découper un PDF"), ("organize", "Organiser les pages"),
-            ("compress", "Compresser"), ("tools", "Outils PDF"),
+            ("Documents", (("reader", "Lire et annoter"),)),
+            ("Outils", (("convert", "Convertir"), ("split", "Découper un PDF"), ("organize", "Organiser les pages"),
+                        ("compress", "Compresser"), ("tools", "Outils PDF"))),
         )
 
         root = QWidget()
@@ -61,11 +67,14 @@ class MainWindow(QMainWindow):
 
         self.stack = QStackedWidget()
         self.stack.setObjectName("content")
-        for view in self.views.values():
+        for key, view in self.views.items():
             page = QWidget()
             page.setObjectName("content")
             margins = QVBoxLayout(page)
-            margins.setContentsMargins(6, 24, 28, 24)  # la poignée de la barre latérale fait la marge gauche
+            if key == "reader":
+                margins.setContentsMargins(PAGE_MARGINS[0], READER_MARGIN, READER_MARGIN, READER_MARGIN)
+            else:
+                margins.setContentsMargins(*PAGE_MARGINS)
             margins.addWidget(view)
             self.stack.addWidget(page)
         row.addWidget(self.stack, 1)
@@ -136,11 +145,13 @@ class MainWindow(QMainWindow):
     def _build_sidebar_handle(self) -> QWidget:
         strip = QWidget()
         strip.setObjectName("content")
-        strip.setFixedWidth(42)
+        strip.setFixedWidth(36)
         box = QVBoxLayout(strip)
-        box.setContentsMargins(8, 24, 4, 0)
-        self.sidebar_handle = button("‹", "square", self.toggle_sidebar)  # même style que les boutons texte
-        self.sidebar_handle.setFixedSize(30, 30)
+        box.setContentsMargins(6, HANDLE_TOP, 4, 0)
+        self._handle_box = box
+        self.sidebar_handle = button("‹", on_click=self.toggle_sidebar)
+        self.sidebar_handle.setObjectName("collapseButton")  # pastille ronde, comme dans « Minimal »
+        self.sidebar_handle.setFixedSize(26, 26)
         box.addWidget(self.sidebar_handle, alignment=Qt.AlignTop)
         return strip
 
@@ -150,50 +161,81 @@ class MainWindow(QMainWindow):
         bar.setFixedWidth(SIDEBAR_WIDTH)
         bar.setMinimumWidth(0)
         layout = QVBoxLayout(bar)
-        layout.setContentsMargins(14, 24, 14, 18)
-        layout.setSpacing(2)
+        layout.setContentsMargins(16, 26, 16, 16)
+        layout.setSpacing(4)
 
         title = QHBoxLayout()
-        title.setSpacing(8)
+        title.setContentsMargins(8, 0, 0, 0)
+        title.setSpacing(10)
         logo = label()
         pixmap = QPixmap(str(ICON))
         ratio = self.devicePixelRatioF()
-        pixmap = pixmap.scaled(round(36 * ratio), round(36 * ratio), Qt.KeepAspectRatio, Qt.SmoothTransformation)
+        pixmap = pixmap.scaled(round(32 * ratio), round(32 * ratio), Qt.KeepAspectRatio, Qt.SmoothTransformation)
         pixmap.setDevicePixelRatio(ratio)
         logo.setPixmap(pixmap)
         title.addWidget(logo)
+        names = QVBoxLayout()
+        names.setSpacing(0)
         brand = label(APP_NAME)
         brand.setObjectName("brand")
-        title.addWidget(brand)
+        names.addWidget(brand)
+        names.addWidget(label(f"Hors ligne · v{__version__}", "muted"))
+        title.addLayout(names)
         title.addStretch()
         layout.addLayout(title)
-        layout.addWidget(label(f"Documents hors ligne · v{__version__}", "muted"))
-        layout.addSpacing(22)
+        layout.addSpacing(14)
 
         self.nav_buttons: dict[str, object] = {}
+        self._nav_icons = {"reader": "nav_reader", "convert": "nav_convert", "split": "nav_split",
+                           "organize": "nav_organize", "compress": "nav_compress", "tools": "nav_tools"}
         group = QButtonGroup(bar)
-        for key, text in nav:
-            btn = button(text, on_click=lambda k=key: self.show_view(k))
-            btn.setObjectName("navButton")
-            btn.setCheckable(True)
-            group.addButton(btn)
-            self.nav_buttons[key] = btn
-            layout.addWidget(btn)
+        for header, items in nav:
+            caption = label(header.upper())
+            caption.setObjectName("navHeader")
+            layout.addWidget(caption)
+            for key, text in items:
+                btn = button(f"  {text}", on_click=lambda k=key: self.show_view(k))
+                btn.setObjectName("navButton")
+                btn.setCheckable(True)
+                btn.setIconSize(QSize(22, 22))
+                btn.toggled.connect(lambda _checked: self._paint_nav())
+                group.addButton(btn)
+                self.nav_buttons[key] = btn
+                layout.addWidget(btn)
         layout.addStretch()
 
+        # Carte du bas : état de LibreOffice et apparence.
+        footer = QFrame()
+        footer.setObjectName("sidebarFooter")
+        box = QVBoxLayout(footer)
+        box.setContentsMargins(14, 14, 14, 14)
+        box.setSpacing(8)
         lo = office.find_soffice()
-        status = label("● LibreOffice détecté" if lo else "○ LibreOffice non installé", "ok" if lo else "muted")
+        row = QHBoxLayout()
+        row.addWidget(label("LibreOffice", "field"))
+        row.addStretch()
+        status = label("Détecté" if lo else "Absent", "ok" if lo else "muted")
+        status.setObjectName("statusPill")
         status.setToolTip(lo or "Installez LibreOffice (gratuit) pour convertir Word, Excel et PowerPoint en PDF.")
-        layout.addWidget(status)
-        layout.addSpacing(12)
-        layout.addWidget(label("Apparence", "muted"))
-        appearance = combo(APPEARANCES, width=196)
+        row.addWidget(status)
+        box.addLayout(row)
+        box.addSpacing(4)
+        box.addWidget(label("Apparence", "muted"))
+        appearance = combo(APPEARANCES, width=SIDEBAR_WIDTH - 2 * 16 - 2 * 14)
         saved = settings().value("appearance", "system")
         appearance.setCurrentIndex(max(0, appearance.findData(saved)))
         theme.current().set_mode(appearance.currentData())
         appearance.currentIndexChanged.connect(lambda _: self._set_appearance(appearance.currentData()))
-        layout.addWidget(appearance)
+        box.addWidget(appearance)
+        layout.addWidget(footer)
+        theme.current().changed.connect(self._paint_nav)
         return bar
+
+    def _paint_nav(self) -> None:
+        """Icônes du menu : grises, ou bleues pour la rubrique affichée."""
+        t = theme.current()
+        for key, btn in self.nav_buttons.items():
+            btn.setIcon(icon(self._nav_icons[key], t.color("accent_text" if btn.isChecked() else "muted"), 22))
 
     def _set_appearance(self, mode: str) -> None:
         theme.current().set_mode(mode)
@@ -229,6 +271,11 @@ class MainWindow(QMainWindow):
     def show_view(self, key: str) -> None:
         self.stack.setCurrentIndex(list(self.views).index(key))
         self.nav_buttons[key].setChecked(True)
+        top = HANDLE_TOP
+        if key == "reader":  # centrée sur la bande d'onglets, collée en haut
+            strip = self.views["reader"].strip.sizeHint().height()
+            top = READER_MARGIN + max(0, (strip - self.sidebar_handle.height()) // 2)
+        self._handle_box.setContentsMargins(6, top, 4, 0)
 
 
 def create_app(argv: list[str] | None = None) -> QApplication:

@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
 from docflex.core.recent import SORTS, RecentEntry, RecentStore, when
 from docflex.ui import theme
 from docflex.ui.icons import icon
-from docflex.ui.widgets import SegmentedControl, button, card, combo, label
+from docflex.ui.widgets import SegmentedControl, button, combo, label
 from docflex.utils.files import ext_of, human_size
 from docflex.utils.system import reveal
 
@@ -116,7 +116,7 @@ class RecentDelegate(QStyledItemDelegate):
     def more_rect(self, rect: QRect) -> QRect:
         """Zone du bouton « ⋯ »."""
         if self.home.grid_mode:
-            card_rect = rect.adjusted(8, 8, -8, -8)
+            card_rect = rect.adjusted(10, 8, -10, -12)
             return QRect(card_rect.right() - 40, card_rect.bottom() - 40, 30, 30)
         return QRect(rect.right() - 44, rect.center().y() - 15, 30, 30)
 
@@ -134,28 +134,31 @@ class RecentDelegate(QStyledItemDelegate):
 
     def _paint_card(self, painter: QPainter, rect: QRect, entry: RecentEntry, hover: float, selected) -> None:
         t = theme.current()
-        lift = round(3 * hover)  # la carte se soulève au survol
-        box = QRectF(rect.adjusted(8, 8 - lift, -8, -8 - lift))
-        if hover > 0:  # ombre douce, plus marquée à mesure que la carte se soulève
-            for i, alpha in enumerate((10, 16, 22)):
-                shadow = QColor(0, 0, 0, round(alpha * hover * (1.6 if t.scheme == "dark" else 1)))
-                painter.setPen(Qt.NoPen)
-                painter.setBrush(shadow)
-                spread = 3 - i
-                painter.drawRoundedRect(box.adjusted(-spread, 4 + lift - spread, spread, 4 + lift + spread), 12, 12)
+        lift = round(4 * hover)  # la carte se soulève au survol
+        box = QRectF(rect.adjusted(10, 8 - lift, -10, -12 - lift))
+        # Ombre douce, toujours là (cartes « Minimal »), plus ample à mesure que la carte se soulève.
+        dark = t.scheme == "dark"
+        base = QColor(0, 0, 0) if dark else QColor(145, 158, 171)
+        painter.setPen(Qt.NoPen)
+        for spread, alpha in ((8, 6), (5, 10), (2, 16)):
+            shadow = QColor(base)
+            shadow.setAlpha(round(alpha * (1 + 1.2 * hover) * (2 if dark else 1)))
+            painter.setBrush(shadow)
+            painter.drawRoundedRect(box.adjusted(-spread / 2, 2 + lift + spread / 3, spread / 2, 2 + lift + spread),
+                                    16 + spread / 2, 16 + spread / 2)
         path = QPainterPath()
-        path.addRoundedRect(box, 10, 10)
+        path.addRoundedRect(box, 16, 16)
         painter.setPen(Qt.NoPen)
         painter.setBrush(QColor(t.color("surface")))
         painter.drawPath(path)
 
         if not entry.exists:
             painter.setOpacity(0.5)
-        pad = 14
+        pad = 16
         inner = box.adjusted(pad, pad, -pad, 0)
         title_font = QFont(painter.font())
-        title_font.setPointSizeF(title_font.pointSizeF() + 1)
-        title_font.setWeight(QFont.DemiBold)
+        title_font.setPixelSize(14)  # la feuille de style fixe les tailles en pixels
+        title_font.setWeight(QFont.Bold)
         painter.setFont(title_font)
         painter.setPen(QColor(t.color("text")))
         metrics = QFontMetrics(title_font)
@@ -169,7 +172,7 @@ class RecentDelegate(QStyledItemDelegate):
             painter.drawText(QRectF(inner.right() - 14, inner.top(), 16, metrics.height()), Qt.AlignRight, "★")
 
         meta_font = QFont(painter.font())
-        meta_font.setPointSizeF(title_font.pointSizeF() - 2)
+        meta_font.setPixelSize(12)
         meta_font.setWeight(QFont.Normal)
         painter.setFont(meta_font)
         painter.setPen(QColor(t.color("muted")))
@@ -205,8 +208,8 @@ class RecentDelegate(QStyledItemDelegate):
         painter.restore()
         painter.setOpacity(1)
 
-        border = QColor(t.color("accent")) if hover > 0.5 or selected else QColor(t.color("border"))
-        painter.setPen(QPen(border, 1.2 if hover > 0.5 else 1))
+        border = QColor(t.color("accent")) if selected else QColor(t.color("border"))
+        painter.setPen(QPen(border, 1))
         painter.setBrush(Qt.NoBrush)
         painter.drawPath(path)
         if hover > 0.05:  # bouton « ⋯ » qui apparaît en fondu
@@ -214,7 +217,7 @@ class RecentDelegate(QStyledItemDelegate):
             painter.setOpacity(hover)
             painter.setPen(QPen(QColor(t.color("border")), 1))
             painter.setBrush(QColor(t.color("surface")))
-            painter.drawRoundedRect(more, 8, 8)
+            painter.drawEllipse(more)
             painter.setPen(QColor(t.color("text")))
             painter.drawText(more, Qt.AlignCenter, "⋯")
             painter.setOpacity(1)
@@ -222,7 +225,7 @@ class RecentDelegate(QStyledItemDelegate):
     def _paint_row(self, painter: QPainter, rect: QRect, entry: RecentEntry, hover: float) -> None:
         t = theme.current()
         if hover > 0:
-            tint = QColor(t.color("accent_soft"))
+            tint = QColor(t.color("nav_hover"))
             tint.setAlphaF(hover)
             painter.setPen(Qt.NoPen)
             painter.setBrush(tint)
@@ -315,9 +318,9 @@ class ReaderHome(QWidget):
         top.addWidget(self.open_btn)
         layout.addLayout(top)
 
-        panel = card()
+        panel = QWidget()  # les documents sont des cartes : posés directement sur le fond
         box = QVBoxLayout(panel)
-        box.setContentsMargins(16, 14, 16, 8)
+        box.setContentsMargins(0, 0, 0, 0)
         tools = QHBoxLayout()
         tools.setSpacing(6)
         self.count = label("", "muted")
@@ -389,7 +392,7 @@ class ReaderHome(QWidget):
         self.grid_btn.setIcon(icon("grid", color))
         self.list_btn.setIcon(icon("list", color))
         self.clear_btn.setIcon(icon("broom", color))
-        self.open_btn.setIcon(icon("plus", "#ffffff"))
+        self.open_btn.setIcon(icon("plus", theme.current().color("on_contained")))
         self.list.viewport().update()
 
     # ------------------------------------------------------- affichage
