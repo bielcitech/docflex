@@ -106,10 +106,10 @@ class DocumentTab(QWidget):
         for keys, action in (
             (QKeySequence.Find, self.focus_search),
             (QKeySequence.Copy, self.copy_selection),
-            (QKeySequence.ZoomIn, lambda: self.canvas.zoom_by(1.2)),
-            (QKeySequence("Ctrl+="), lambda: self.canvas.zoom_by(1.2)),
-            (QKeySequence.ZoomOut, lambda: self.canvas.zoom_by(1 / 1.2)),
-            (QKeySequence("Ctrl+0"), lambda: self._choose_zoom("width")),
+            (QKeySequence.ZoomIn, lambda: self.canvas.zoom_by(1.2, animated=True)),
+            (QKeySequence("Ctrl+="), lambda: self.canvas.zoom_by(1.2, animated=True)),
+            (QKeySequence.ZoomOut, lambda: self.canvas.zoom_by(1 / 1.2, animated=True)),
+            (QKeySequence("Ctrl+0"), lambda: self._choose_zoom("width", animated=True)),
             (QKeySequence.FindNext, lambda: self.next_hit(1)),
             (QKeySequence.FindPrevious, lambda: self.next_hit(-1)),
             (QKeySequence.Save, self.save),
@@ -151,7 +151,7 @@ class DocumentTab(QWidget):
         self.thumbs.setIconSize(QSize(self._thumb_width, round(self._thumb_width * 1.414)))
         self.thumbs.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.thumbs.viewport().installEventFilter(self)  # miniatures à la largeur du panneau
-        self.thumbs.itemClicked.connect(lambda item: self.canvas.go_to(self.thumbs.row(item)))
+        self.thumbs.itemClicked.connect(lambda item: self.canvas.go_to(self.thumbs.row(item), animated=True))
         self.outline = QTreeWidget()
         self.outline.setHeaderHidden(True)
         self.outline.setColumnCount(2)  # titre, numéro de page
@@ -230,30 +230,30 @@ class DocumentTab(QWidget):
         row.addWidget(self.panel_btn)
         row.addWidget(separator())
 
-        row.addWidget(self._icon_button("prev", "Page précédente", lambda: self.canvas.go_to(self.canvas.current_page - 1)))
+        row.addWidget(self._icon_button("prev", "Page précédente", lambda: self.canvas.go_to(self.canvas.target_page - 1, animated=True)))
         self.page_spin = QSpinBox()
         self.page_spin.setButtonSymbols(QSpinBox.NoButtons)
         self.page_spin.setAlignment(Qt.AlignCenter)
         self.page_spin.setFixedWidth(46)
-        self.page_spin.editingFinished.connect(lambda: self.canvas.go_to(self.page_spin.value() - 1))
+        self.page_spin.editingFinished.connect(lambda: self.canvas.go_to(self.page_spin.value() - 1, animated=True))
         row.addWidget(self.page_spin)
         self.page_total = label("", "muted")
         row.addWidget(self.page_total)
-        row.addWidget(self._icon_button("next", "Page suivante", lambda: self.canvas.go_to(self.canvas.current_page + 1)))
+        row.addWidget(self._icon_button("next", "Page suivante", lambda: self.canvas.go_to(self.canvas.target_page + 1, animated=True)))
         row.addWidget(separator())
 
         row.addWidget(self._icon_button("minus", f"Zoom arrière ({_native(QKeySequence.ZoomOut)})",
-                                        lambda: self.canvas.zoom_by(1 / 1.2)))
+                                        lambda: self.canvas.zoom_by(1 / 1.2, animated=True)))
         self.zoom_menu = QComboBox()
         self.zoom_menu.setFixedWidth(124)
         self.zoom_menu.setEditable(True)  # pour afficher un zoom libre (« 137 % ») ; saisie désactivée
         self.zoom_menu.lineEdit().setReadOnly(True)
         for text, value in ZOOM_PRESETS:
             self.zoom_menu.addItem(text, value)
-        self.zoom_menu.activated.connect(lambda i: self._choose_zoom(self.zoom_menu.itemData(i)))
+        self.zoom_menu.activated.connect(lambda i: self._choose_zoom(self.zoom_menu.itemData(i), animated=True))
         row.addWidget(self.zoom_menu)
         row.addWidget(self._icon_button("add", f"Zoom avant ({_native(QKeySequence.ZoomIn)})",
-                                        lambda: self.canvas.zoom_by(1.2)))
+                                        lambda: self.canvas.zoom_by(1.2, animated=True)))
         row.addWidget(separator())
 
         row.addWidget(self._icon_button("rotate_left", f"Tourner la page à gauche ({_native(ROTATE_LEFT)})",
@@ -603,9 +603,11 @@ class DocumentTab(QWidget):
             self.zoom_menu.setEditText(f"{round(zoom * 100)} %")
         self.zoom_menu.blockSignals(False)
 
-    def _choose_zoom(self, value) -> None:
+    def _choose_zoom(self, value, animated: bool = False) -> None:
         if isinstance(value, str):
-            self.canvas.set_fit(value)
+            self.canvas.set_fit(value, animated=animated)
+        elif animated:
+            self.canvas.zoom_to(value)
         else:
             self.canvas.set_zoom(value)
 
@@ -631,14 +633,14 @@ class DocumentTab(QWidget):
             QApplication.restoreOverrideCursor()
         self._query = query
         self._hit = 0 if self._hits else -1
-        self.canvas.set_hits(self._hits, self._hit)
+        self.canvas.set_hits(self._hits, self._hit, animated=True)
         self._show_count()
 
     def next_hit(self, step: int) -> None:
         if not self._hits:
             return
         self._hit = (self._hit + step) % len(self._hits)
-        self.canvas.set_hits(self._hits, self._hit)
+        self.canvas.set_hits(self._hits, self._hit, animated=True)
         self._show_count()
 
     def _show_count(self) -> None:
@@ -1055,7 +1057,7 @@ class DocumentTab(QWidget):
             page, index = target
             self.set_tool("select")
             spec = self.canvas.specs(page)[index]
-            self.canvas.go_to(page, pymupdf.Rect(spec.rect))
+            self.canvas.go_to(page, pymupdf.Rect(spec.rect), animated=True)
             self.canvas.select_annotation((page, index))
 
     def _refresh_thumbnail(self, page: int) -> None:

@@ -17,7 +17,7 @@ from PySide6.QtWidgets import QFrame, QGraphicsItem, QGraphicsScene, QGraphicsVi
 from docflex.core.annotations import MARKUPS, AnnotSpec, annot_at, page_specs
 from docflex.core.editing import Field, TextBlock, TextLine, fields, text_blocks, text_lines
 from docflex.core.reader import Link, Target, Word, link_at, page_links, page_words, selection_text, word_at
-from docflex.ui import theme
+from docflex.ui import motion, theme
 from docflex.utils.files import ext_of
 
 PAGE_GAP = 14          # points entre deux pages
@@ -108,6 +108,11 @@ class DocumentCanvas(QGraphicsView):
         self._hover_line: tuple[int, tuple] | None = None  # ligne survolée avec « modifier le texte »
         self._gesture: dict | None = None        # tracé ou déplacement en cours
 
+        self._scroll_anim = None   # défilement animé en cours (vers une page, un résultat…)
+        self._zoom_anim = None     # zoom animé en cours : rendu différé à la fin
+        self._zoom_target: float | None = None
+        self._target_page = 0      # page visée par le défilement animé
+
         self._queue: list[int] = []
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
@@ -195,9 +200,9 @@ class DocumentCanvas(QGraphicsView):
             self._links[index] = page_links(self.doc[index])
         return link_at(self._links[index], point)
 
-    def follow(self, target: Target) -> None:
+    def follow(self, target: Target, animated: bool = True) -> None:
         """Lien interne ou entrée de la table des matières : le titre visé en haut de l'écran."""
-        self.go_to(target.page, top=target.y)
+        self.go_to(target.page, top=target.y, animated=animated)
 
     def line_at(self, index: int, point) -> TextLine | None:
         """Lignes mises en cache : le survol ne relit pas la page à chaque mouvement de souris."""
@@ -254,13 +259,14 @@ class DocumentCanvas(QGraphicsView):
         self.zoom_changed.emit(zoom)
         self._schedule()
 
-    def set_fit(self, mode: str) -> None:
+    def set_fit(self, mode: str, animated: bool = False) -> None:
         self.fit = mode
-        self._apply_fit()
+        if animated and self.pages:
+            self.zoom_to(self._fit_zoom(), keep_fit=True)
+        else:
+            self._apply_fit()
 
-    def _apply_fit(self) -> None:
-        if not self.pages or self.fit is None:
-            return
+    def _fit_zoom(self) -> float:
         # Page + marges (en points) doivent tenir dans la zone visible : zoom calculé d'un coup,
         # sans dépendre du zoom précédent.
         page = self.pages[max(self._current, 0)].size
@@ -268,10 +274,41 @@ class DocumentCanvas(QGraphicsView):
         if self.fit == "page":
             free = self.viewport().height() - 4 - sum(self.insets)
             zoom = min(zoom, free / (SCREEN_DPI * (page.height() + 2 * PAGE_GAP)))
-        self.set_zoom(zoom, keep_fit=True)
+        return zoom
 
-    def zoom_by(self, factor: float) -> None:
-        self.set_zoom(self.zoom * factor)
+    def _apply_fit(self) -> None:
+        if self.pages and self.fit is not None:
+            self.set_zoom(self._fit_zoom(), keep_fit=True)
+
+    def zoom_by(self, factor: float, animated: bool = False) -> None:
+        base = self._zoom_target if self._zoom_target is not None else self.zoom  # clics rapprochés : ils s'ajoutent
+        if animated:
+            self.zoom_to(base * factor)
+        else:
+            self._stop_zoom()
+            self.set_zoom(base * factor)
+
+    def zoom_to(self, zoom: float, keep_fit: bool = False) -> None:
+        """Zoom animé (boutons, menu) : les pages sont agrandies telles quelles, puis rendues
+        une seule fois à la nouvelle résolution."""
+        zoom = min(max(zoom, ZOOM_MIN), ZOOM_MAX)
+        self._stop_zoom()
+        if not keep_fit:
+            self.fit = None
+        self._zoom_target = zoom
+
+        def done() -> None:
+            self._zoom_anim, self._zoom_target = None, None
+            self._schedule()
+
+        self._zoom_anim = motion.tween(self, motion.ZOOM_MS, self.zoom, zoom,
+                                       lambda value: self.set_zoom(value, keep_fit=True), done)
+
+    def _stop_zoom(self) -> None:
+        if self._zoom_anim is not None:
+            self._zoom_anim.stop()
+            self._zoom_anim.deleteLater()
+        self._zoom_anim, self._zoom_target = None, None
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
@@ -279,7 +316,9 @@ class DocumentCanvas(QGraphicsView):
         self._schedule()
 
     def wheelEvent(self, event) -> None:
+        self._stop_scroll()  # la molette reprend la main sur un défilement animé
         if event.modifiers() & Qt.ControlModifier:  # ⌘ sur Mac
+            self._stop_zoom()
             anchor = self.transformationAnchor()
             self.setTransformationAnchor(QGraphicsView.AnchorUnderMouse)
             self.zoom_by(1.1 if event.angleDelta().y() > 0 else 1 / 1.1)
@@ -290,6 +329,7 @@ class DocumentCanvas(QGraphicsView):
 
     def event(self, event) -> bool:
         if event.type() == event.Type.NativeGesture and event.gestureType() == Qt.ZoomNativeGesture:
+            self._stop_scroll()
             self.zoom_by(1 + event.value())  # pincement sur pavé tactile
             return True
         return super().event(event)
@@ -300,11 +340,24 @@ class DocumentCanvas(QGraphicsView):
     def current_page(self) -> int:
         return max(self._current, 0)
 
-    def go_to(self, index: int, rect: pymupdf.Rect | None = None, top: float | None = None) -> None:
-        """Affiche la page `index` : depuis son haut, depuis la hauteur `top`, ou centrée sur `rect`."""
+    @property
+    def target_page(self) -> int:
+        """Page où l'on arrive : pendant un défilement animé, sa destination (« page suivante »
+        cliquée plusieurs fois de suite avance d'autant de pages)."""
+        return self._target_page if self._scroll_anim is not None else self.current_page
+
+    def go_to(self, index: int, rect: pymupdf.Rect | None = None, top: float | None = None,
+              animated: bool = False) -> None:
+        """Affiche la page `index` : depuis son haut, depuis la hauteur `top`, ou centrée sur `rect`.
+
+        `animated` : défilement fluide jusque-là (gestes de l'utilisateur)."""
         if not self.pages:
             return
+        self._stop_scroll()
+        vbar, hbar = self.verticalScrollBar(), self.horizontalScrollBar()
+        start = (vbar.value(), hbar.value())
         item = self.pages[min(max(index, 0), len(self.pages) - 1)]
+        self._target_page = item.index
         if rect is None:
             margin = PAGE_GAP / 2 if top is None else PAGE_GAP  # un titre visé garde un peu d'air au-dessus
             top = item.mapToScene(QPointF(0, top or 0)).y() - margin - self.insets[0] / self.pixels_per_point
@@ -314,7 +367,34 @@ class DocumentCanvas(QGraphicsView):
             self.horizontalScrollBar().setValue(self.horizontalScrollBar().minimum())
         else:  # un résultat de recherche : centré à l'écran, comme dans Aperçu
             self.centerOn(item.mapRectToScene(QRectF(rect.x0, rect.y0, rect.width, rect.height)).center())
+        if animated:
+            self._glide(start, (vbar.value(), hbar.value()))
         self._on_scroll()
+
+    def _glide(self, start: tuple[int, int], end: tuple[int, int]) -> None:
+        """Défilement fluide de `start` à `end` (positions des barres). Un long saut atterrit
+        d'abord tout près, puis glisse : on voit où l'on arrive sans traverser tout le document."""
+        if not motion.enabled() or start == end:
+            return
+        (v0, h0), (v1, h1) = start, end
+        reach = round(1.5 * self.viewport().height())
+        if abs(v1 - v0) > reach:
+            v0 = v1 - reach if v1 > v0 else v1 + reach
+        vbar, hbar = self.verticalScrollBar(), self.horizontalScrollBar()
+
+        def step(t: float) -> None:
+            vbar.setValue(round(v0 + (v1 - v0) * t))
+            hbar.setValue(round(h0 + (h1 - h0) * t))
+
+        step(0.0)
+        self._scroll_anim = motion.tween(self, motion.SCROLL_MS, 0.0, 1.0, step,
+                                         lambda: setattr(self, "_scroll_anim", None))
+
+    def _stop_scroll(self) -> None:
+        if self._scroll_anim is not None:
+            self._scroll_anim.stop()
+            self._scroll_anim.deleteLater()
+            self._scroll_anim = None
 
     def _visible_pages(self) -> list[int]:
         area = self.mapToScene(self.viewport().rect()).boundingRect()
@@ -334,7 +414,7 @@ class DocumentCanvas(QGraphicsView):
     # ------------------------------------------------------------- rendu
 
     def _schedule(self) -> None:
-        if not self.pages:
+        if not self.pages or self._zoom_anim is not None:  # en plein zoom animé : rendu à la fin
             return
         visible = self._visible_pages()
         if not visible:
@@ -577,13 +657,13 @@ class DocumentCanvas(QGraphicsView):
 
     # ------------------------------------------------------- recherche
 
-    def set_hits(self, hits: list[tuple[int, pymupdf.Rect]], current: int = -1) -> None:
+    def set_hits(self, hits: list[tuple[int, pymupdf.Rect]], current: int = -1, animated: bool = False) -> None:
         touched = {page for page, _ in self.hits} | {page for page, _ in hits}
         self.hits, self.current_hit = hits, current
         for page in touched:
             self.pages[page].update()
         if 0 <= current < len(hits):
-            self.go_to(*hits[current])
+            self.go_to(*hits[current], animated=animated)
 
     # ---------------------------------------------------------- dessin
 

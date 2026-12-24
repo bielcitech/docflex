@@ -15,7 +15,7 @@ from docflex.core import pdf_tools
 from docflex.core.tasks import Cancelled, Progress, Report
 from docflex.ui.tool_page import FileJob, ToolPage, dest_dir
 from docflex.ui.tools_extra import BlankPagesPage, ComparePage, FlattenPage, RedactPage, SignPage
-from docflex.ui import theme
+from docflex.ui import motion, theme
 from docflex.ui.widgets import IconTile, SegmentedControl, TaskPanel, ViewHeader, button, combo, label
 from docflex.utils.files import unique_path
 
@@ -468,17 +468,24 @@ class ToolsView(QWidget):
         return [page.panel for page in self.pages.values()]
 
     def show_index(self) -> None:
-        self.stack.setCurrentWidget(self.index)
-        self.back_bar.hide()
-        self.header.show()
+        def switch() -> None:
+            self.stack.setCurrentWidget(self.index)
+            self.back_bar.hide()
+            self.header.show()
+
+        motion.crossfade(self, switch)
 
     def show_tool(self, key: str) -> None:
         title, description = self._titles[key]
-        self.tool_title.setText(title)
-        self.tool_hint.setText(f"— {description}")
-        self.header.hide()
-        self.back_bar.show()
-        self.stack.setCurrentWidget(self.pages[key])
+
+        def switch() -> None:
+            self.tool_title.setText(title)
+            self.tool_hint.setText(f"— {description}")
+            self.header.hide()
+            self.back_bar.show()
+            self.stack.setCurrentWidget(self.pages[key])
+
+        motion.crossfade(self, switch)
 
     def shutdown(self) -> None:
         for panel in self.panels:

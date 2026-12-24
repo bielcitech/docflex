@@ -5,7 +5,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QEasingCurve, QEvent, QSize, Qt, QVariantAnimation
+from PySide6.QtCore import QEasingCurve, QEvent, QRect, QSize, Qt, QTimer, QVariantAnimation
 from PySide6.QtGui import QIcon, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (
     QApplication, QButtonGroup, QFrame, QHBoxLayout, QMainWindow, QStackedWidget, QVBoxLayout, QWidget,
@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
 
 from docflex import APP_NAME, __version__
 from docflex.core import office
-from docflex.ui import theme
+from docflex.ui import motion, theme
 from docflex.ui.icons import icon
 from docflex.ui.compress_view import CompressView
 from docflex.ui.convert_view import ConvertView
@@ -94,6 +94,10 @@ class MainWindow(QMainWindow):
         QApplication.instance().installEventFilter(self)
 
     def eventFilter(self, obj, event) -> bool:
+        if obj is getattr(self, "sidebar", None) and event.type() in (QEvent.Resize, QEvent.Show):
+            # Largeur du menu changée (repli animé) : l'indicateur suit, une fois les rubriques placées.
+            QTimer.singleShot(0, self._place_nav_indicator)
+            return False
         if event.type() == QEvent.FileOpen:
             path = Path(event.file())
             # macOS transmet aussi le script lancé (« python main.py ») : ce n'est pas un document.
@@ -185,6 +189,12 @@ class MainWindow(QMainWindow):
         layout.addLayout(title)
         layout.addSpacing(14)
 
+        # Fond de la rubrique active : un seul cadre, qui glisse d'une rubrique à l'autre.
+        self.nav_indicator = QFrame(bar)
+        self.nav_indicator.setObjectName("navIndicator")
+        self.nav_indicator.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.nav_indicator.lower()
+        self._nav_anim = None
         self.nav_buttons: dict[str, object] = {}
         self._nav_icons = {"reader": "nav_reader", "convert": "nav_convert", "split": "nav_split",
                            "organize": "nav_organize", "compress": "nav_compress", "tools": "nav_tools"}
@@ -229,7 +239,34 @@ class MainWindow(QMainWindow):
         box.addWidget(appearance)
         layout.addWidget(footer)
         theme.current().changed.connect(self._paint_nav)
+        bar.installEventFilter(self)
         return bar
+
+    def _place_nav_indicator(self, animated: bool = False) -> None:
+        current = next((b for b in self.nav_buttons.values() if b.isChecked()), None)
+        if current is None:
+            return
+        end = current.geometry()
+        if self._nav_anim is not None:
+            if animated or end.width() == self.nav_indicator.width():
+                self._nav_anim.stop()
+                self._nav_anim.deleteLater()
+                self._nav_anim = None
+            else:
+                return  # glissement en cours vers la bonne rubrique : on le laisse finir
+        start = self.nav_indicator.geometry()
+        if not animated or start.isEmpty() or not self.sidebar.isVisible():
+            self.nav_indicator.setGeometry(end)
+            return
+
+        def step(t: float) -> None:
+            self.nav_indicator.setGeometry(QRect(end.x(), round(start.y() + (end.y() - start.y()) * t),
+                                                 end.width(), end.height()))
+
+        def done() -> None:
+            self._nav_anim = None
+
+        self._nav_anim = motion.tween(self, motion.PILL_MS, 0.0, 1.0, step, done)
 
     def _paint_nav(self) -> None:
         """Icônes du menu : grises, ou bleues pour la rubrique affichée."""
@@ -269,8 +306,11 @@ class MainWindow(QMainWindow):
         return panels
 
     def show_view(self, key: str) -> None:
-        self.stack.setCurrentIndex(list(self.views).index(key))
+        index = list(self.views).index(key)
+        if index != self.stack.currentIndex():
+            motion.crossfade(self.stack, lambda: self.stack.setCurrentIndex(index))
         self.nav_buttons[key].setChecked(True)
+        self._place_nav_indicator(animated=True)
         top = HANDLE_TOP
         if key == "reader":  # centrée sur la bande d'onglets, collée en haut
             strip = self.views["reader"].strip.sizeHint().height()

@@ -6,7 +6,8 @@ import html
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
-from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtCore import QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import (
     QButtonGroup, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
     QMessageBox, QProgressBar, QPushButton, QRadioButton, QSizePolicy, QStackedLayout, QTextEdit, QVBoxLayout,
@@ -14,7 +15,7 @@ from PySide6.QtWidgets import (
 )
 
 from docflex.core.tasks import Progress, Report
-from docflex.ui import theme
+from docflex.ui import motion, theme
 from docflex.ui.worker import Task
 from docflex.utils.files import ext_of, human_size
 from docflex.utils.system import reveal
@@ -115,15 +116,17 @@ class ViewHeader(QWidget):
 
 
 class SegmentedControl(QWidget):
-    """Boutons exclusifs accolés, façon macOS."""
+    """Boutons exclusifs accolés dans une pastille grise ; le segment choisi ressort en clair,
+    et sa pastille glisse d'un segment à l'autre."""
 
     changed = Signal(str)
 
     def __init__(self, options: Iterable[tuple[str, str]], expand: bool = False) -> None:  # (libellé, valeur)
         super().__init__()
-        # Pastille grise qui contient les segments ; le segment choisi ressort en clair.
         self.setObjectName("segmented")
-        self.setAttribute(Qt.WA_StyledBackground)
+        self._pill: QRectF | None = None   # position de la pastille pendant son glissement
+        self._shown: QRectF | None = None  # dernière position dessinée
+        self._anim = None
         self.setSizePolicy(QSizePolicy.Expanding if expand else QSizePolicy.Maximum, QSizePolicy.Fixed)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(3, 3, 3, 3)
@@ -136,6 +139,7 @@ class SegmentedControl(QWidget):
             btn.setCheckable(True)
             btn.setProperty("position", "first" if i == 0 else "last" if i == len(options) - 1 else "middle")
             btn.clicked.connect(lambda _=False, v=value: self.changed.emit(v))
+            btn.toggled.connect(lambda checked, b=btn: checked and self._slide_to(b))
             self._group.addButton(btn)
             self._buttons[value] = btn
             if expand:  # segments de même largeur sur toute la place disponible
@@ -147,6 +151,50 @@ class SegmentedControl(QWidget):
 
     def set_value(self, value: str) -> None:
         self._buttons[value].setChecked(True)
+
+    # ------------------------------------------------------ pastille
+
+    def _checked(self) -> QPushButton | None:
+        return self._group.checkedButton()
+
+    def _slide_to(self, btn: QPushButton) -> None:
+        if self._anim is not None:
+            self._anim.stop()
+            self._anim.deleteLater()
+            self._anim = None
+        start, end = self._shown, QRectF(btn.geometry())
+        if start is None or not self.isVisible() or start == end:
+            self._pill = None
+            self.update()
+            return
+
+        def step(t: float) -> None:
+            self._pill = QRectF(start.x() + (end.x() - start.x()) * t, end.y(),
+                                start.width() + (end.width() - start.width()) * t, end.height())
+            self.update()
+
+        def done() -> None:
+            self._anim, self._pill = None, None
+            self.update()
+
+        self._anim = motion.tween(self, motion.PILL_MS, 0.0, 1.0, step, done)
+
+    def paintEvent(self, event) -> None:  # noqa: N802 (nom Qt)
+        t = theme.current()
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor(t.color("surface2")))
+        painter.drawRoundedRect(QRectF(self.rect()), 10, 10)
+        btn = self._checked()
+        rect = self._pill if self._pill is not None else (QRectF(btn.geometry()) if btn else None)
+        if rect is not None and rect.width() > 0:
+            if t.scheme == "light":  # ombre d'un pixel sous la pastille, comme une carte posée
+                painter.setBrush(QColor(145, 158, 171, 60))
+                painter.drawRoundedRect(rect.translated(0, 1), 7, 7)
+            painter.setBrush(QColor(t.color("segment_on")))
+            painter.drawRoundedRect(rect, 7, 7)
+        self._shown = rect
 
 
 class FileList(QFrame):

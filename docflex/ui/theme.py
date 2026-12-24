@@ -71,8 +71,8 @@ QToolTip {{
     background: transparent; font-size: 14px; font-weight: 500; color: {muted};
 }}
 #navButton:hover {{ background: {nav_hover}; color: {text}; }}
-#navButton:checked {{ background: {accent_soft}; color: {accent_text}; font-weight: 600; }}
-#navButton:checked:hover {{ background: {accent_soft_hover}; }}
+#navButton:checked {{ background: transparent; color: {accent_text}; font-weight: 600; }}
+#navIndicator {{ background: {accent_soft}; border-radius: 8px; }}
 #sidebarFooter {{ background: {surface2}; border-radius: 12px; }}
 #sidebarFooter QLabel {{ background: transparent; }}
 QLabel#statusPill {{ border-radius: 6px; padding: 3px 8px; font-size: 12px; font-weight: 700; }}
@@ -139,13 +139,12 @@ QPushButton::menu-indicator {{ image: none; width: 0; }}
 QPushButton[kind="icon"] {{ border: none; background: transparent; color: {muted}; padding: 2px 6px; }}
 QPushButton[kind="icon"]:hover {{ color: {text}; background: {nav_hover}; }}
 
-/* Contrôle segmenté : pastille grise, segment choisi en relief. */
-#segmented {{ background: {surface2}; border-radius: 10px; }}
+/* Contrôle segmenté : pastille grise et segment choisi dessinés par le widget (la pastille glisse). */
 QPushButton[kind="segment"] {{
     border: none; border-radius: 7px; padding: 5px 14px; background: transparent; color: {muted};
 }}
 QPushButton[kind="segment"]:hover {{ color: {text}; background: transparent; }}
-QPushButton[kind="segment"]:checked {{ background: {segment_on}; color: {text}; font-weight: 700; }}
+QPushButton[kind="segment"]:checked {{ background: transparent; color: {text}; font-weight: 700; }}
 
 QMenu {{ background: {surface}; border: 1px solid {border}; border-radius: 10px; padding: 6px; }}
 QMenu::item {{ padding: 7px 24px 7px 10px; border-radius: 6px; }}

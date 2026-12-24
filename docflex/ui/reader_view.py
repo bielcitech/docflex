@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
 )
 
 from docflex.core.recent import RecentStore
-from docflex.ui import theme
+from docflex.ui import motion, theme
 from docflex.ui.document_tab import DocumentTab
 from docflex.ui.icons import icon
 from docflex.ui.reader_home import ReaderHome
@@ -149,7 +149,9 @@ class ReaderView(QWidget):
 
     def _on_tab(self, index: int) -> None:
         tab = self.tabs.tabData(index) if index > 0 else None
-        self.pages.setCurrentWidget(tab or self.home)
+        target = tab or self.home
+        if self.pages.currentWidget() is not target:
+            motion.crossfade(self.pages, lambda: self.pages.setCurrentWidget(target))
         if tab is None:
             self.home.refresh()
         else:
